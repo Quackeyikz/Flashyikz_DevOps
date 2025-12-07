@@ -1,0 +1,41 @@
+kind: pipeline
+type: docker
+name: ci-cd-pipeline
+
+steps:
+- name: docker-login
+  image: docker:latest
+  volumes:
+    - name: dockersock
+      path: /var/run/docker.sock
+  commands:
+    - echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
+  environment:
+    DOCKER_USERNAME:
+      from_secret: docker_username
+    DOCKER_PASSWORD:
+      from_secret: docker_password
+
+steps:
+- name: build-and-push
+  image: plugins/docker
+  settings:
+    repo: quackeyikz/flashyikz
+    tags:
+      - ${DRONE_COMMIT_SHA:0:8}
+      - latest
+    username:
+      from_secret: docker_username
+    password:
+      from_secret: docker_password
+
+- name: deploy-to-k3s
+  image: sinlead/drone-kubectl
+  settings:
+    kubernetes_server: https://192.168.94.1:6443
+    kubernetes_token:
+      from_secret: kube_token
+    kubernetes_skip_tls: true
+  commands:
+    - kubectl apply -f deploy/deployment.yaml
+    - kubectl set image deployment/flashyikz flashyikz=quackeyikz/flashyikz:${DRONE_COMMIT_SHA:0:8} -n dev-erik
